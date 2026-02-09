@@ -6,7 +6,9 @@ import {
   testAuth,
 } from "./github/githubClient";
 import { buildFileHistoryBundle } from "./github/buildFileHistoryBundle";
-import { formatDebugSummary } from "./output";
+import { selectTopEvents } from "./filter/selectTopEvents";
+import { shrinkForLLM } from "./filter/shrinkForLLM";
+import { formatSelectionDebugSummary } from "./output";
 import type { RepoRef } from "./types";
 
 /** Prints CLI usage to stderr.
@@ -95,7 +97,14 @@ async function main(): Promise<void> {
   await testAuth(client);
 
   const history = await buildFileHistoryBundle(repo.owner, repo.repo, filePath);
-  console.log(formatDebugSummary(history));
+  const selectedEvents = selectTopEvents(history.events, 15);
+  const filteredHistory = shrinkForLLM(
+    history,
+    selectedEvents.map((selectedEvent) => selectedEvent.event),
+  );
+
+  console.log(formatSelectionDebugSummary(history.events.length, selectedEvents));
+  console.log(`Filtered history events: ${filteredHistory.events.length}`);
 }
 
 /** Handles top-level CLI errors and exits with code 1.

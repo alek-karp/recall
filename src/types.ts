@@ -27,3 +27,6 @@ export interface FileHistoryBundle {
   filePath: string;
   events: FileChangeEvent[];
 }
+
+/** Reduced history payload intended for downstream LLM processing. */
+export type FilteredHistoryBundle = FileHistoryBundle;
