@@ -18,6 +18,10 @@ interface TimelineRenderContext {
   filePath?: string;
 }
 
+interface TimelineRenderOptions {
+  compactHeader?: boolean;
+}
+
 /** Formats a readable debug summary for the file history bundle.
  * @param {FileHistoryBundle} bundle File history payload.
  * @returns {string} Multiline debug output.
@@ -88,8 +92,9 @@ export function formatSelectionDebugSummary(
 export function formatTimelineMarkdown(
   timeline: DecisionTimeline,
   context: TimelineRenderContext = {},
+  options: TimelineRenderOptions = {},
 ): string {
-  return formatTimeline(timeline, context, "markdown");
+  return formatTimeline(timeline, context, "markdown", options);
 }
 
 /** Formats timeline decisions as plain text for terminal readability.
@@ -100,8 +105,9 @@ export function formatTimelineMarkdown(
 export function formatTimelineText(
   timeline: DecisionTimeline,
   context: TimelineRenderContext = {},
+  options: TimelineRenderOptions = {},
 ): string {
-  return formatTimeline(timeline, context, "text");
+  return formatTimeline(timeline, context, "text", options);
 }
 
 /** Formats timeline decisions using shared ordering and evidence rules.
@@ -114,8 +120,9 @@ function formatTimeline(
   timeline: DecisionTimeline,
   context: TimelineRenderContext,
   format: "markdown" | "text",
+  options: TimelineRenderOptions,
 ): string {
-  const lines = buildHeaderLines(context);
+  const lines = buildHeaderLines(context, options);
   const decisions = selectDecisionsForOutput(timeline.decisions);
 
   if (decisions.length === 0) {
@@ -158,15 +165,21 @@ function formatTimeline(
  * @param {TimelineRenderContext} context Repo/file context shown in the header.
  * @returns {string[]} Header lines.
  */
-function buildHeaderLines(context: TimelineRenderContext): string[] {
+function buildHeaderLines(
+  context: TimelineRenderContext,
+  options: TimelineRenderOptions,
+): string[] {
   const repoText =
     context.owner && context.repo ? `${context.owner}/${context.repo}` : "unknown/unknown";
   const filePath = context.filePath ?? "unknown-file";
 
-  return [
-    `Decision Timeline — ${repoText} — ${filePath}`,
-    "Generated from Git + PR discussions. Verify with linked evidence.",
-  ];
+  const headerLines = [`Decision Timeline - ${repoText} - ${filePath}`];
+
+  if (!options.compactHeader) {
+    headerLines.push("Generated from Git + PR discussions. Verify with linked evidence.");
+  }
+
+  return headerLines;
 }
 
 /** Applies output ordering and optional decision reduction for long timelines.

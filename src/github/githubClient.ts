@@ -31,14 +31,17 @@ export function getGitHubClient(): Octokit {
 
 /** Verifies GitHub authentication with a `GET /user` request.
  * @param {Octokit} client Authenticated GitHub API client.
+ * @param {boolean} logSuccess Whether to print a success message.
  * @returns {Promise<void>} Resolves when auth is validated.
  */
-export async function testAuth(client: Octokit): Promise<void> {
+export async function testAuth(client: Octokit, logSuccess = true): Promise<void> {
   const response = await client.request("GET /user");
 
   if (!response.data?.login) {
     throw new Error("GitHub auth failed: no user login returned");
   }
 
-  console.log(`GitHub auth OK (${response.data.login})`);
+  if (logSuccess) {
+    console.log(`GitHub auth OK (${response.data.login})`);
+  }
 }
