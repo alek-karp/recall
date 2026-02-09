@@ -5,6 +5,8 @@ import type { EventScoreDetails } from "./filter/scoreEvent";
 const MAX_FORMATTED_DECISIONS = 10;
 const DECISION_TRUNCATE_THRESHOLD = 12;
 const MAX_EVIDENCE_ITEMS = 4;
+const RISK_KEYWORD_PATTERN = /\b(breaking|compat|compatibility|migration|deprecated|rollback)\b/i;
+const RISK_HINT = "likely downstream dependency / compat constraint";
 
 const CONFIDENCE_SCORE: Record<DecisionItem["confidence"], number> = {
   high: 3,
@@ -141,6 +143,7 @@ function formatTimeline(
 
     lines.push("");
     lines.push(heading);
+    lines.push(`${format === "markdown" ? "  * " : ""}Confidence: ${decision.confidence}`);
     lines.push(`${format === "markdown" ? "  * " : ""}Reason: ${decision.reason}`);
 
     if (decision.tradeoff) {
@@ -151,10 +154,18 @@ function formatTimeline(
       lines.push(`${format === "markdown" ? "  * " : ""}Status: ${decision.status}`);
     }
 
+    if (decision.scope) {
+      lines.push(`${format === "markdown" ? "  * " : ""}Scope: ${decision.scope}`);
+    }
+
     lines.push(`${format === "markdown" ? "  * " : ""}Evidence: ${evidenceText}`);
 
     if (decision.notes) {
       lines.push(`${format === "markdown" ? "  * " : ""}Notes: ${decision.notes}`);
+    }
+
+    if (shouldShowRiskHint(decision)) {
+      lines.push(`${format === "markdown" ? "  * " : ""}Risk hint: ${RISK_HINT}`);
     }
   }
 
@@ -246,7 +257,7 @@ function renderEvidence(evidenceList: DecisionEvidence[], format: "markdown" | "
   }
 
   if (format === "text") {
-    return evidenceList.map((evidence) => evidence.label).join(", ");
+    return evidenceList.map((evidence) => `${evidence.label}: ${evidence.url}`).join(", ");
   }
 
   return evidenceList
@@ -267,4 +278,13 @@ function normalizeEvidenceLabel(evidence: DecisionEvidence): string {
 
   const trimmedLabel = evidence.label.trim();
   return trimmedLabel || "link";
+}
+
+/** Flags decisions with lightweight downstream compatibility risk signals.
+ * @param {DecisionItem} decision Decision to inspect.
+ * @returns {boolean} True when risk hint should be rendered.
+ */
+function shouldShowRiskHint(decision: DecisionItem): boolean {
+  const text = [decision.title, decision.reason, decision.tradeoff ?? "", decision.notes ?? ""].join(" ");
+  return RISK_KEYWORD_PATTERN.test(text);
 }

@@ -11,6 +11,35 @@ import type {
 const DEFAULT_MODEL = "gpt-4o-mini";
 const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
 const MAX_EVENT_TEXT_CHARS = 1200;
+const INFERRED_NOTE = "inferred, verify in evidence";
+const NO_DISCUSSION_NOTE = "No discussion evidence found; based on commit message only.";
+const UNSUPPORTED_REASON_NOTE = "Reason not supported by PR discussion; verify in evidence.";
+const WEAK_REASON_PATTERN = /\b(maybe|likely|seems|appears|possibly|perhaps)\b/i;
+const UNKNOWN_OR_INFERRED_PATTERN = /\b(unknown|inferred|unclear)\b/i;
+const STOP_WORDS = new Set([
+  "the",
+  "and",
+  "for",
+  "with",
+  "from",
+  "that",
+  "this",
+  "into",
+  "were",
+  "was",
+  "are",
+  "is",
+  "to",
+  "of",
+  "in",
+  "on",
+  "or",
+  "by",
+  "at",
+  "as",
+  "it",
+  "be",
+]);
 
 const DECISION_OUTPUT_SCHEMA = {
   name: "decision_timeline",
@@ -178,11 +207,13 @@ export async function extractDecisions(
 function formatEventForPrompt(index: number, event: FileChangeEvent): string {
   const prTitle = event.pr?.title?.trim() || "none";
   const prBody = sanitizeForPrompt(event.pr?.body ?? "", MAX_EVENT_TEXT_CHARS) || "none";
+  const prCommentsCount = event.prComments?.length ?? 0;
   const comments = (event.prComments ?? [])
     .map((comment) => sanitizeForPrompt(comment, MAX_EVENT_TEXT_CHARS))
     .filter((comment) => comment.length > 0);
   const keyComments = comments.length > 0 ? comments.map((comment) => `  - ${comment}`).join("\n") : "  - none";
   const prUrl = event.pr?.url ?? "none";
+  const scope = formatScopeFromEvent(event) ?? "none";
 
   return [
     `Event ${index}:`,
@@ -190,6 +221,8 @@ function formatEventForPrompt(index: number, event: FileChangeEvent): string {
     `commit message: ${event.commit.message}`,
     `pr title: ${prTitle}`,
     `pr body: ${prBody}`,
+    `pr comments count: ${prCommentsCount}`,
+    `scope summary: ${scope}`,
     `key comments:\n${keyComments}`,
     `pr url: ${prUrl}`,
     "",
@@ -312,7 +345,7 @@ function parseDecisionItem(decision: unknown): DecisionItem | null {
   };
 }
 
-/** Applies lightweight quality filters and fallback evidence mapping.
+/** Applies deterministic confidence/evidence rules and uncertainty notes.
  * @param {FilteredHistoryBundle} bundle Filtered history source.
  * @param {DecisionTimeline} timeline Parsed model output.
  * @returns {DecisionTimeline} Cleaned decision timeline.
@@ -333,8 +366,23 @@ function postProcessTimeline(
 
     seenTitles.add(normalizedTitle);
 
-    const evidence = decision.evidence.length > 0 ? decision.evidence : resolveFallbackEvidence(bundle, decision.date);
-    deduped.push({ ...decision, evidence });
+    const matchedEvent = matchEventForDecision(bundle, decision);
+    const evidence = resolveEvidence(bundle, decision, matchedEvent);
+    const notes = normalizeDecisionNotes(decision, matchedEvent, evidence.length === 0);
+    const reasonSupportState = assessReasonSupport(decision.reason, matchedEvent);
+    const reason = reasonSupportState === "unsupported" ? "unknown" : decision.reason;
+    const mergedNotes = mergeNotes(notes, reasonSupportState === "unsupported" ? UNSUPPORTED_REASON_NOTE : undefined);
+    const confidence = computeConfidence(decision, matchedEvent, evidence.length > 0, reason);
+    const scope = formatScopeFromEvent(matchedEvent);
+
+    deduped.push({
+      ...decision,
+      reason,
+      confidence,
+      evidence,
+      scope,
+      notes: mergedNotes,
+    });
   }
 
   deduped.sort((left, right) => left.date.localeCompare(right.date));
@@ -344,27 +392,72 @@ function postProcessTimeline(
   };
 }
 
-/** Resolves fallback evidence from events when the model omitted evidence links.
+/** Finds the closest source event for a decision using evidence URLs and date fallback.
  * @param {FilteredHistoryBundle} bundle Filtered history source.
- * @param {string} decisionDate Decision date string.
- * @returns {DecisionEvidence[]} Fallback evidence list.
+ * @param {DecisionItem} decision Decision candidate.
+ * @returns {FileChangeEvent | undefined} Matched source event when available.
  */
-function resolveFallbackEvidence(
+function matchEventForDecision(
   bundle: FilteredHistoryBundle,
-  decisionDate: string,
-): DecisionEvidence[] {
-  const event =
-    bundle.events.find((candidateEvent) =>
-      normalizeDateForDecision(candidateEvent.commit.date).startsWith(decisionDate),
-    ) ||
-    bundle.events.find((candidateEvent) =>
-      decisionDate.startsWith(normalizeDateForDecision(candidateEvent.commit.date).slice(0, 7)),
-    );
+  decision: DecisionItem,
+): FileChangeEvent | undefined {
+  for (const evidence of decision.evidence) {
+    const prMatch = evidence.url.match(/\/pull\/(\d+)(?:$|[/?#])/);
+    if (prMatch?.[1]) {
+      const prNumber = Number.parseInt(prMatch[1], 10);
+      const byPr = bundle.events.find((event) => event.pr?.number === prNumber);
+      if (byPr) {
+        return byPr;
+      }
+    }
 
-  if (!event) {
-    return [];
+    const commitMatch = evidence.url.match(/\/commit\/([0-9a-f]{7,40})(?:$|[/?#])/i);
+    if (commitMatch?.[1]) {
+      const shaPrefix = commitMatch[1].toLowerCase();
+      const byCommit = bundle.events.find((event) =>
+        event.commit.sha.toLowerCase().startsWith(shaPrefix),
+      );
+      if (byCommit) {
+        return byCommit;
+      }
+    }
   }
 
+  return (
+    bundle.events.find((event) => normalizeDateForDecision(event.commit.date).startsWith(decision.date)) ||
+    bundle.events.find((event) =>
+      decision.date.startsWith(normalizeDateForDecision(event.commit.date).slice(0, 7)),
+    ) ||
+    bundle.events[0]
+  );
+}
+
+/** Builds evidence list with PR links preferred over commit links.
+ * @param {FilteredHistoryBundle} bundle Filtered history source.
+ * @param {DecisionItem} decision Decision candidate.
+ * @param {FileChangeEvent | undefined} matchedEvent Matched source event.
+ * @returns {DecisionEvidence[]} Preferred evidence list.
+ */
+function resolveEvidence(
+  bundle: FilteredHistoryBundle,
+  decision: DecisionItem,
+  matchedEvent: FileChangeEvent | undefined,
+): DecisionEvidence[] {
+  const preferredEvidence = matchedEvent ? buildPreferredEvidence(bundle, matchedEvent) : [];
+  const rawEvidence = preferredEvidence.length > 0 ? preferredEvidence : decision.evidence;
+
+  return dedupeEvidence(rawEvidence);
+}
+
+/** Creates preferred evidence links from one event.
+ * @param {FilteredHistoryBundle} bundle Filtered history source.
+ * @param {FileChangeEvent} event Event to derive evidence from.
+ * @returns {DecisionEvidence[]} One preferred PR or commit evidence link.
+ */
+function buildPreferredEvidence(
+  bundle: FilteredHistoryBundle,
+  event: FileChangeEvent,
+): DecisionEvidence[] {
   if (event.pr?.url) {
     return [{ label: `PR #${event.pr.number}`, url: event.pr.url }];
   }
@@ -375,6 +468,170 @@ function resolveFallbackEvidence(
       url: buildCommitUrl(bundle, event.commit.sha),
     },
   ];
+}
+
+/** Computes confidence from deterministic repository evidence signals.
+ * @param {DecisionItem} decision Decision candidate.
+ * @param {FileChangeEvent | undefined} matchedEvent Matched source event.
+ * @param {boolean} hasEvidence Whether at least one evidence URL exists.
+ * @param {string} normalizedReason Decision reason after support checks.
+ * @returns {DecisionConfidence} Deterministic confidence.
+ */
+function computeConfidence(
+  decision: DecisionItem,
+  matchedEvent: FileChangeEvent | undefined,
+  hasEvidence: boolean,
+  normalizedReason: string,
+): DecisionConfidence {
+  if (!matchedEvent?.pr || !hasEvidence) {
+    return "low";
+  }
+
+  const bodyHasContent = matchedEvent.pr.body.trim().length > 0;
+  const commentCount = matchedEvent.prComments?.length ?? 0;
+  const deterministic = bodyHasContent || commentCount >= 3 ? "high" : "medium";
+  const hasUnknownOrInferred = UNKNOWN_OR_INFERRED_PATTERN.test(decision.reason) ||
+    UNKNOWN_OR_INFERRED_PATTERN.test(decision.notes ?? "") ||
+    WEAK_REASON_PATTERN.test(decision.reason) ||
+    UNKNOWN_OR_INFERRED_PATTERN.test(normalizedReason);
+
+  if (!hasUnknownOrInferred) {
+    return deterministic;
+  }
+
+  if (normalizedReason === "unknown") {
+    return "low";
+  }
+
+  return deterministic === "high" ? "medium" : "low";
+}
+
+/** Adds trust-focused notes for inferred or weakly-supported decisions.
+ * @param {DecisionItem} decision Decision candidate.
+ * @param {FileChangeEvent | undefined} matchedEvent Matched source event.
+ * @param {boolean} missingEvidence Whether evidence list is empty.
+ * @returns {string | undefined} Normalized notes text.
+ */
+function normalizeDecisionNotes(
+  decision: DecisionItem,
+  matchedEvent: FileChangeEvent | undefined,
+  missingEvidence: boolean,
+): string | undefined {
+  let notes = decision.notes;
+
+  if (WEAK_REASON_PATTERN.test(decision.reason)) {
+    notes = mergeNotes(notes, INFERRED_NOTE);
+  }
+
+  if (missingEvidence || !matchedEvent?.pr) {
+    notes = mergeNotes(notes, NO_DISCUSSION_NOTE);
+  }
+
+  return notes;
+}
+
+/** Determines whether reason text is supported by PR discussion content.
+ * @param {string} reason Decision reason text.
+ * @param {FileChangeEvent | undefined} matchedEvent Matched source event.
+ * @returns {"supported" | "unsupported" | "unknown"} Support state.
+ */
+function assessReasonSupport(
+  reason: string,
+  matchedEvent: FileChangeEvent | undefined,
+): "supported" | "unsupported" | "unknown" {
+  const normalizedReason = reason.trim().toLowerCase();
+
+  if (!matchedEvent?.pr || !normalizedReason || normalizedReason === "unknown") {
+    return "unknown";
+  }
+
+  const supportText = [matchedEvent.pr.title, matchedEvent.pr.body, ...(matchedEvent.prComments ?? [])]
+    .join(" ")
+    .toLowerCase();
+  const reasonTokens = normalizedReason
+    .split(/[^a-z0-9]+/)
+    .filter((token) => token.length >= 4 && !STOP_WORDS.has(token));
+
+  if (reasonTokens.length === 0) {
+    return "unknown";
+  }
+
+  const matchCount = reasonTokens.filter((token) => supportText.includes(token)).length;
+  return matchCount >= 2 ? "supported" : "unsupported";
+}
+
+/** Formats small change scope metadata for output rendering.
+ * @param {FileChangeEvent | undefined} event Source event.
+ * @returns {string | undefined} Human-readable scope text.
+ */
+function formatScopeFromEvent(event: FileChangeEvent | undefined): string | undefined {
+  if (!event?.pr) {
+    return undefined;
+  }
+
+  const additions = event.pr.additions;
+  const deletions = event.pr.deletions;
+  const filesChangedCount = event.pr.filesChangedCount;
+  const parts: string[] = [];
+
+  if (typeof additions === "number" && typeof deletions === "number") {
+    parts.push(`+${additions}/-${deletions} lines`);
+  }
+
+  if (typeof filesChangedCount === "number") {
+    parts.push(`${filesChangedCount} files changed`);
+  }
+
+  if (parts.length === 0) {
+    return undefined;
+  }
+
+  return `${parts.join(", ")} (PR #${event.pr.number})`;
+}
+
+/** Deduplicates evidence links by URL.
+ * @param {DecisionEvidence[]} evidenceList Candidate evidence links.
+ * @returns {DecisionEvidence[]} Deduplicated evidence links.
+ */
+function dedupeEvidence(evidenceList: DecisionEvidence[]): DecisionEvidence[] {
+  const deduped: DecisionEvidence[] = [];
+  const seenUrls = new Set<string>();
+
+  for (const evidence of evidenceList) {
+    const url = evidence.url.trim();
+    const label = evidence.label.trim();
+
+    if (!url || !label || seenUrls.has(url)) {
+      continue;
+    }
+
+    seenUrls.add(url);
+    deduped.push({ label, url });
+  }
+
+  return deduped;
+}
+
+/** Appends one note line if not already present.
+ * @param {string | undefined} current Current notes text.
+ * @param {string | undefined} addition New note content.
+ * @returns {string | undefined} Merged notes text.
+ */
+function mergeNotes(current: string | undefined, addition: string | undefined): string | undefined {
+  if (!addition) {
+    return current;
+  }
+
+  if (!current) {
+    return addition;
+  }
+
+  const lines = current.split(/\s*\n\s*/).filter(Boolean);
+  if (lines.includes(addition)) {
+    return current;
+  }
+
+  return `${current}\n${addition}`;
 }
 
 /** Builds a GitHub commit URL for evidence fallback.

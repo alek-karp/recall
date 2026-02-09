@@ -30,10 +30,20 @@ export async function findPRForCommit(
     return null;
   }
 
+  const details = await client.request("GET /repos/{owner}/{repo}/pulls/{pull_number}", {
+    owner,
+    repo,
+    pull_number: pr.number,
+  });
+  const detailedPr = details.data;
+
   return {
-    number: pr.number,
-    title: pr.title,
-    body: pr.body ?? "",
-    url: pr.html_url,
+    number: detailedPr.number,
+    title: detailedPr.title,
+    body: detailedPr.body ?? "",
+    url: detailedPr.html_url,
+    filesChangedCount: detailedPr.changed_files ?? undefined,
+    additions: detailedPr.additions ?? undefined,
+    deletions: detailedPr.deletions ?? undefined,
   };
 }

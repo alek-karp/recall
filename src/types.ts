@@ -14,6 +14,9 @@ export interface PullRequestRef {
   title: string;
   body: string;
   url: string;
+  filesChangedCount?: number;
+  additions?: number;
+  deletions?: number;
 }
 
 export interface FileChangeEvent {
@@ -48,6 +51,7 @@ export interface DecisionItem {
   status: DecisionStatus;
   confidence: DecisionConfidence;
   evidence: DecisionEvidence[];
+  scope?: string;
   notes?: string;
 }
 
