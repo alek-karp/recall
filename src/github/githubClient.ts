@@ -1,11 +1,32 @@
 import { Octokit } from "octokit";
 
+let activeClient: Octokit | null = null;
+
 /** Creates an authenticated Octokit client for GitHub API calls.
  * @param {string} token GitHub personal access token.
  * @returns {Octokit} Configured Octokit client.
  */
 export function createGitHubClient(token: string): Octokit {
   return new Octokit({ auth: token });
+}
+
+/** Stores the active GitHub client for downstream modules.
+ * @param {Octokit} client Authenticated GitHub API client.
+ * @returns {void} No return value.
+ */
+export function setGitHubClient(client: Octokit): void {
+  activeClient = client;
+}
+
+/** Returns the configured GitHub client.
+ * @returns {Octokit} Active GitHub API client.
+ */
+export function getGitHubClient(): Octokit {
+  if (!activeClient) {
+    throw new Error("GitHub client is not initialized");
+  }
+
+  return activeClient;
 }
 
 /** Verifies GitHub authentication with a `GET /user` request.

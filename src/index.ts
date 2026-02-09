@@ -1,8 +1,12 @@
 #!/usr/bin/env bun
 
-import { createGitHubClient, testAuth } from "./github/githubClient";
-import { getFileHistory } from "./github/getFileHistory";
-import { formatTimelinePlaceholder } from "./output";
+import {
+  createGitHubClient,
+  setGitHubClient,
+  testAuth,
+} from "./github/githubClient";
+import { buildFileHistoryBundle } from "./github/buildFileHistoryBundle";
+import { formatDebugSummary } from "./output";
 import type { RepoRef } from "./types";
 
 /** Prints CLI usage to stderr.
@@ -70,7 +74,7 @@ function getGitHubToken(): string {
   return token;
 }
 
-/** Runs the CLI flow for argument parsing, auth validation, and placeholder output.
+/** Runs the CLI flow for argument parsing, auth validation, and debug output.
  * @returns {Promise<void>} Resolves when CLI execution completes.
  */
 async function main(): Promise<void> {
@@ -84,16 +88,14 @@ async function main(): Promise<void> {
   const repo = parseRepoUrl(repoUrl);
   const filePath = normalizeFilePath(rawFilePath);
 
-  console.log("parsed", repo, "filePath", filePath);
-  console.log("starting...");
-
   const token = getGitHubToken();
   const client = createGitHubClient(token);
+  setGitHubClient(client);
 
   await testAuth(client);
 
-  const history = await getFileHistory(repo.owner, repo.repo, filePath);
-  console.log(formatTimelinePlaceholder(history));
+  const history = await buildFileHistoryBundle(repo.owner, repo.repo, filePath);
+  console.log(formatDebugSummary(history));
 }
 
 /** Handles top-level CLI errors and exits with code 1.

@@ -1,22 +1,16 @@
-import type { FileHistoryBundle, RepoRef } from "../types";
+import type { FileHistoryBundle } from "../types";
+import { buildFileHistoryBundle } from "./buildFileHistoryBundle";
 
-/** Returns a placeholder file history bundle for the target repository file.
+/** Backward-compatible alias for building a file history bundle.
  * @param {string} owner GitHub repository owner.
  * @param {string} repo GitHub repository name.
  * @param {string} filePath Repository-relative file path.
- * @returns {Promise<FileHistoryBundle>} Placeholder history bundle.
+ * @returns {Promise<FileHistoryBundle>} File history bundle.
  */
 export async function getFileHistory(
   owner: string,
   repo: string,
   filePath: string,
 ): Promise<FileHistoryBundle> {
-  const repoRef: RepoRef = { owner, repo };
-
-  // Placeholder for the ingestion phase in the next iteration.
-  return {
-    repo: repoRef,
-    filePath,
-    events: [],
-  };
+  return buildFileHistoryBundle(owner, repo, filePath);
 }
