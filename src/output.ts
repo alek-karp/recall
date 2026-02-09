@@ -1,4 +1,5 @@
 import type { FileHistoryBundle } from "./types";
+import type { DecisionTimeline } from "./types";
 import type { EventScoreDetails } from "./filter/scoreEvent";
 
 /** Formats a readable debug summary for the file history bundle.
@@ -58,6 +59,50 @@ export function formatSelectionDebugSummary(
     const keywordsText = keywordHits.length > 0 ? keywordHits.join(",") : "none";
 
     lines.push(`[${score}] ${date} ${label} comments=${commentCount} keywords=${keywordsText}`);
+  }
+
+  return lines.join("\n");
+}
+
+/** Formats a structured decision timeline for readable CLI output.
+ * @param {string} filePath Repository-relative path being summarized.
+ * @param {DecisionTimeline} timeline Extracted decision timeline.
+ * @returns {string} Multiline timeline output.
+ */
+export function formatDecisionTimeline(filePath: string, timeline: DecisionTimeline): string {
+  const lines: string[] = [`Decisions for ${filePath}`];
+
+  if (timeline.decisions.length === 0) {
+    lines.push("");
+    lines.push("No high-confidence decisions found.");
+    return lines.join("\n");
+  }
+
+  for (const decision of timeline.decisions) {
+    lines.push("");
+    lines.push(`${decision.date} — ${decision.title}`);
+    lines.push(`Reason: ${decision.reason}`);
+
+    if (decision.tradeoff) {
+      lines.push(`Tradeoff: ${decision.tradeoff}`);
+    }
+
+    if (decision.status !== "unknown") {
+      lines.push(`Status: ${decision.status}`);
+    }
+
+    lines.push(`Confidence: ${decision.confidence}`);
+
+    const evidenceText =
+      decision.evidence.length > 0
+        ? decision.evidence.map((evidence) => `${evidence.label} (${evidence.url})`).join("; ")
+        : "none";
+
+    lines.push(`Evidence: ${evidenceText}`);
+
+    if (decision.notes) {
+      lines.push(`Notes: ${decision.notes}`);
+    }
   }
 
   return lines.join("\n");

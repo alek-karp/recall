@@ -8,7 +8,8 @@ import {
 import { buildFileHistoryBundle } from "./github/buildFileHistoryBundle";
 import { selectTopEvents } from "./filter/selectTopEvents";
 import { shrinkForLLM } from "./filter/shrinkForLLM";
-import { formatSelectionDebugSummary } from "./output";
+import { extractDecisions } from "./llm/extractDecisions";
+import { formatDecisionTimeline, formatSelectionDebugSummary } from "./output";
 import type { RepoRef } from "./types";
 
 /** Prints CLI usage to stderr.
@@ -105,6 +106,10 @@ async function main(): Promise<void> {
 
   console.log(formatSelectionDebugSummary(history.events.length, selectedEvents));
   console.log(`Filtered history events: ${filteredHistory.events.length}`);
+
+  const decisionTimeline = await extractDecisions(filteredHistory);
+  console.log("");
+  console.log(formatDecisionTimeline(filePath, decisionTimeline));
 }
 
 /** Handles top-level CLI errors and exits with code 1.

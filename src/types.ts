@@ -30,3 +30,27 @@ export interface FileHistoryBundle {
 
 /** Reduced history payload intended for downstream LLM processing. */
 export type FilteredHistoryBundle = FileHistoryBundle;
+
+export type DecisionStatus = "active" | "replaced" | "abandoned" | "unknown";
+
+export type DecisionConfidence = "high" | "medium" | "low";
+
+export interface DecisionEvidence {
+  label: string;
+  url: string;
+}
+
+export interface DecisionItem {
+  date: string;
+  title: string;
+  reason: string;
+  tradeoff?: string;
+  status: DecisionStatus;
+  confidence: DecisionConfidence;
+  evidence: DecisionEvidence[];
+  notes?: string;
+}
+
+export interface DecisionTimeline {
+  decisions: DecisionItem[];
+}
