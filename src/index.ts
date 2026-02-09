@@ -9,7 +9,7 @@ import { buildFileHistoryBundle } from "./github/buildFileHistoryBundle";
 import { selectTopEvents } from "./filter/selectTopEvents";
 import { shrinkForLLM } from "./filter/shrinkForLLM";
 import { extractDecisions } from "./llm/extractDecisions";
-import { formatDecisionTimeline, formatSelectionDebugSummary } from "./output";
+import { formatSelectionDebugSummary, formatTimelineMarkdown } from "./output";
 import type { RepoRef } from "./types";
 
 /** Prints CLI usage to stderr.
@@ -109,7 +109,13 @@ async function main(): Promise<void> {
 
   const decisionTimeline = await extractDecisions(filteredHistory);
   console.log("");
-  console.log(formatDecisionTimeline(filePath, decisionTimeline));
+  console.log(
+    formatTimelineMarkdown(decisionTimeline, {
+      owner: repo.owner,
+      repo: repo.repo,
+      filePath,
+    }),
+  );
 }
 
 /** Handles top-level CLI errors and exits with code 1.

@@ -10,7 +10,6 @@ import type {
 
 const DEFAULT_MODEL = "gpt-4o-mini";
 const OPENAI_API_URL = "https://api.openai.com/v1/chat/completions";
-const MAX_DECISIONS = 10;
 const MAX_EVENT_TEXT_CHARS = 1200;
 
 const DECISION_OUTPUT_SCHEMA = {
@@ -341,7 +340,7 @@ function postProcessTimeline(
   deduped.sort((left, right) => left.date.localeCompare(right.date));
 
   return {
-    decisions: deduped.slice(0, MAX_DECISIONS),
+    decisions: deduped,
   };
 }
 

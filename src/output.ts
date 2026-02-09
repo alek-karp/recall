@@ -1,6 +1,22 @@
 import type { FileHistoryBundle } from "./types";
-import type { DecisionTimeline } from "./types";
+import type { DecisionEvidence, DecisionItem, DecisionTimeline } from "./types";
 import type { EventScoreDetails } from "./filter/scoreEvent";
+
+const MAX_FORMATTED_DECISIONS = 10;
+const DECISION_TRUNCATE_THRESHOLD = 12;
+const MAX_EVIDENCE_ITEMS = 4;
+
+const CONFIDENCE_SCORE: Record<DecisionItem["confidence"], number> = {
+  high: 3,
+  medium: 2,
+  low: 1,
+};
+
+interface TimelineRenderContext {
+  owner?: string;
+  repo?: string;
+  filePath?: string;
+}
 
 /** Formats a readable debug summary for the file history bundle.
  * @param {FileHistoryBundle} bundle File history payload.
@@ -64,46 +80,178 @@ export function formatSelectionDebugSummary(
   return lines.join("\n");
 }
 
-/** Formats a structured decision timeline for readable CLI output.
- * @param {string} filePath Repository-relative path being summarized.
+/** Formats timeline decisions as compact markdown suited for PRs or Slack.
  * @param {DecisionTimeline} timeline Extracted decision timeline.
- * @returns {string} Multiline timeline output.
+ * @param {TimelineRenderContext} context Repo/file context shown in the header.
+ * @returns {string} Multiline markdown output.
  */
-export function formatDecisionTimeline(filePath: string, timeline: DecisionTimeline): string {
-  const lines: string[] = [`Decisions for ${filePath}`];
+export function formatTimelineMarkdown(
+  timeline: DecisionTimeline,
+  context: TimelineRenderContext = {},
+): string {
+  return formatTimeline(timeline, context, "markdown");
+}
 
-  if (timeline.decisions.length === 0) {
+/** Formats timeline decisions as plain text for terminal readability.
+ * @param {DecisionTimeline} timeline Extracted decision timeline.
+ * @param {TimelineRenderContext} context Repo/file context shown in the header.
+ * @returns {string} Multiline text output.
+ */
+export function formatTimelineText(
+  timeline: DecisionTimeline,
+  context: TimelineRenderContext = {},
+): string {
+  return formatTimeline(timeline, context, "text");
+}
+
+/** Formats timeline decisions using shared ordering and evidence rules.
+ * @param {DecisionTimeline} timeline Extracted decision timeline.
+ * @param {TimelineRenderContext} context Repo/file context shown in the header.
+ * @param {"markdown" | "text"} format Output format.
+ * @returns {string} Formatted output.
+ */
+function formatTimeline(
+  timeline: DecisionTimeline,
+  context: TimelineRenderContext,
+  format: "markdown" | "text",
+): string {
+  const lines = buildHeaderLines(context);
+  const decisions = selectDecisionsForOutput(timeline.decisions);
+
+  if (decisions.length === 0) {
     lines.push("");
-    lines.push("No high-confidence decisions found.");
+    lines.push("No decisions found.");
     return lines.join("\n");
   }
 
-  for (const decision of timeline.decisions) {
+  for (const decision of decisions) {
+    const evidence = dedupeEvidence(decision.evidence).slice(0, MAX_EVIDENCE_ITEMS);
+    const evidenceText = renderEvidence(evidence, format);
+    const heading =
+      format === "markdown"
+        ? `* ${decision.date} — ${decision.title} (${decision.confidence})`
+        : `${decision.date} — ${decision.title} (${decision.confidence})`;
+
     lines.push("");
-    lines.push(`${decision.date} — ${decision.title}`);
-    lines.push(`Reason: ${decision.reason}`);
+    lines.push(heading);
+    lines.push(`${format === "markdown" ? "  * " : ""}Reason: ${decision.reason}`);
 
     if (decision.tradeoff) {
-      lines.push(`Tradeoff: ${decision.tradeoff}`);
+      lines.push(`${format === "markdown" ? "  * " : ""}Tradeoff: ${decision.tradeoff}`);
     }
 
-    if (decision.status !== "unknown") {
-      lines.push(`Status: ${decision.status}`);
+    if (decision.status !== "active") {
+      lines.push(`${format === "markdown" ? "  * " : ""}Status: ${decision.status}`);
     }
 
-    lines.push(`Confidence: ${decision.confidence}`);
-
-    const evidenceText =
-      decision.evidence.length > 0
-        ? decision.evidence.map((evidence) => `${evidence.label} (${evidence.url})`).join("; ")
-        : "none";
-
-    lines.push(`Evidence: ${evidenceText}`);
+    lines.push(`${format === "markdown" ? "  * " : ""}Evidence: ${evidenceText}`);
 
     if (decision.notes) {
-      lines.push(`Notes: ${decision.notes}`);
+      lines.push(`${format === "markdown" ? "  * " : ""}Notes: ${decision.notes}`);
     }
   }
 
   return lines.join("\n");
+}
+
+/** Builds top-level timeline context lines.
+ * @param {TimelineRenderContext} context Repo/file context shown in the header.
+ * @returns {string[]} Header lines.
+ */
+function buildHeaderLines(context: TimelineRenderContext): string[] {
+  const repoText =
+    context.owner && context.repo ? `${context.owner}/${context.repo}` : "unknown/unknown";
+  const filePath = context.filePath ?? "unknown-file";
+
+  return [
+    `Decision Timeline — ${repoText} — ${filePath}`,
+    "Generated from Git + PR discussions. Verify with linked evidence.",
+  ];
+}
+
+/** Applies output ordering and optional decision reduction for long timelines.
+ * @param {DecisionItem[]} decisions Candidate decisions.
+ * @returns {DecisionItem[]} Selected and chronologically sorted decisions.
+ */
+function selectDecisionsForOutput(decisions: DecisionItem[]): DecisionItem[] {
+  const chronologicallySorted = [...decisions].sort((left, right) => left.date.localeCompare(right.date));
+
+  if (chronologicallySorted.length <= DECISION_TRUNCATE_THRESHOLD) {
+    return chronologicallySorted;
+  }
+
+  return [...chronologicallySorted]
+    .sort((left, right) => {
+      const confidenceDelta = CONFIDENCE_SCORE[right.confidence] - CONFIDENCE_SCORE[left.confidence];
+      if (confidenceDelta !== 0) {
+        return confidenceDelta;
+      }
+
+      const evidenceDelta = dedupeEvidence(right.evidence).length - dedupeEvidence(left.evidence).length;
+      if (evidenceDelta !== 0) {
+        return evidenceDelta;
+      }
+
+      return right.date.localeCompare(left.date);
+    })
+    .slice(0, MAX_FORMATTED_DECISIONS)
+    .sort((left, right) => left.date.localeCompare(right.date));
+}
+
+/** De-duplicates evidence URLs and normalizes labels for presentation.
+ * @param {DecisionEvidence[]} evidenceList Raw evidence list from extraction.
+ * @returns {DecisionEvidence[]} Deduplicated evidence.
+ */
+function dedupeEvidence(evidenceList: DecisionEvidence[]): DecisionEvidence[] {
+  const deduped: DecisionEvidence[] = [];
+  const seenUrls = new Set<string>();
+
+  for (const evidence of evidenceList) {
+    const normalizedUrl = evidence.url.trim();
+    if (!normalizedUrl || seenUrls.has(normalizedUrl)) {
+      continue;
+    }
+
+    seenUrls.add(normalizedUrl);
+    deduped.push({
+      url: normalizedUrl,
+      label: normalizeEvidenceLabel(evidence),
+    });
+  }
+
+  return deduped;
+}
+
+/** Renders a short evidence list.
+ * @param {DecisionEvidence[]} evidenceList Decision evidence list.
+ * @param {"markdown" | "text"} format Output format.
+ * @returns {string} Rendered evidence string.
+ */
+function renderEvidence(evidenceList: DecisionEvidence[], format: "markdown" | "text"): string {
+  if (evidenceList.length === 0) {
+    return "none";
+  }
+
+  if (format === "text") {
+    return evidenceList.map((evidence) => evidence.label).join(", ");
+  }
+
+  return evidenceList
+    .map((evidence) => `[${evidence.label}](${evidence.url})`)
+    .join(", ");
+}
+
+/** Normalizes evidence labels, preferring PR numbers when the URL contains one.
+ * @param {DecisionEvidence} evidence Raw evidence record.
+ * @returns {string} Human-readable label.
+ */
+function normalizeEvidenceLabel(evidence: DecisionEvidence): string {
+  const prMatch = evidence.url.match(/\/pull\/(\d+)(?:$|[/?#])/);
+
+  if (prMatch?.[1]) {
+    return `PR #${prMatch[1]}`;
+  }
+
+  const trimmedLabel = evidence.label.trim();
+  return trimmedLabel || "link";
 }
