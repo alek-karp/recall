@@ -1,0 +1,22 @@
+{
+  "name": "recall",
+  "module": "src/index.ts",
+  "type": "module",
+  "private": true,
+  "bin": {
+    "decision-timeline": "./src/index.ts"
+  },
+  "scripts": {
+    "dev": "bun run src/index.ts",
+    "decision-timeline": "bun run src/index.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "octokit": "^5.0.5"
+  }
+}
