@@ -26,7 +26,7 @@ Options:
 
 ## Monorepo layout
 
-- `src/`: existing Bun CLI application
+- `apps/cli/`: Bun CLI application
 - `infra/cdk/`: AWS CDK app for infrastructure (vector database stack)
 
 ## Vector database via CDK (OpenSearch Serverless)

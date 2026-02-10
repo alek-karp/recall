@@ -5,24 +5,25 @@ Guidance for coding agents working in this repository.
 ## Project Summary
 - Runtime: Bun
 - Language: TypeScript (ESM)
-- CLI entrypoint: `src/index.ts`
+- CLI entrypoint: `apps/cli/src/index.ts`
 - Package/bin name: `decision-timeline`
 - Infra entrypoint: `infra/cdk/bin/app.ts` (AWS CDK, OpenSearch Serverless vector stack)
 
 ## Setup
 1. Install dependencies: `bun install`
-2. Run locally: `bun run src/index.ts`
+2. Run locally: `bun run decision-timeline`
 
 ## Common Commands
 - Dev run: `bun run dev`
 - CLI run: `bun run decision-timeline`
+- CLI deps install: `bun run cli:install`
 - Infra install: `bun run infra:install`
 - Infra synth: `bun run infra:synth`
 - Infra deploy: `bun run infra:deploy -- [cdk args]`
 
 ## Code Conventions
 - Keep TypeScript strict-friendly and avoid `any` unless justified.
-- Prefer small, focused modules under `src/`.
+- Prefer small, focused modules under `apps/cli/src/`.
 - Keep infrastructure code focused under `infra/cdk/`.
 - Keep side effects in entrypoints; keep helpers pure where possible.
 - Use clear error messages for CLI and GitHub API failures.
@@ -45,5 +46,5 @@ Guidance for coding agents working in this repository.
 
 ## Validation
 Before finishing substantial changes:
-1. Run `bun run src/index.ts` for a smoke test.
+1. Run `bun run decision-timeline --help` for a smoke test.
 2. If you add tests or checks later, run them and report results.
