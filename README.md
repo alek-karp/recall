@@ -23,3 +23,37 @@ Options:
 - `--out <file>` (also writes `history.json` and `timeline.json` beside the output file)
 - `--max-events <n>` (default: `15`)
 - `--demo` (compact output, minimal logs, demo defaults)
+
+## Monorepo layout
+
+- `src/`: existing Bun CLI application
+- `infra/cdk/`: AWS CDK app for infrastructure (vector database stack)
+
+## Vector database via CDK (OpenSearch Serverless)
+
+Install infra dependencies:
+
+```bash
+bun run infra:install
+```
+
+Synthesize the infra stack:
+
+```bash
+bun run infra:synth
+```
+
+Deploy with optional context:
+
+```bash
+bun run infra:deploy -- \
+  -c collectionName=decision-timeline-vectors \
+  -c allowPublicAccess=true \
+  -c allowedPrincipalArns=arn:aws:iam::123456789012:role/my-app-role
+```
+
+Context flags:
+
+- `collectionName`: OpenSearch Serverless collection name
+- `allowPublicAccess`: `true|false` network policy mode
+- `allowedPrincipalArns`: comma-separated IAM principals for data access

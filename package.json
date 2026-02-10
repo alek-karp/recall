@@ -3,12 +3,19 @@
   "module": "src/index.ts",
   "type": "module",
   "private": true,
+  "workspaces": [
+    "infra/*"
+  ],
   "bin": {
     "decision-timeline": "./src/index.ts"
   },
   "scripts": {
     "dev": "bun run src/index.ts",
-    "decision-timeline": "bun run src/index.ts"
+    "decision-timeline": "bun run src/index.ts",
+    "infra:install": "cd infra/cdk && bun install",
+    "infra:cdk": "cd infra/cdk && bun run cdk",
+    "infra:synth": "cd infra/cdk && bun run synth",
+    "infra:deploy": "cd infra/cdk && bun run deploy"
   },
   "devDependencies": {
     "@types/bun": "latest"

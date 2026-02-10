@@ -37,3 +37,6 @@ report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 timeline.md
 history.json
 timeline.json
+
+# CDK synth output
+infra/cdk/cdk.out

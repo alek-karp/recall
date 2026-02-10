@@ -7,6 +7,7 @@ Guidance for coding agents working in this repository.
 - Language: TypeScript (ESM)
 - CLI entrypoint: `src/index.ts`
 - Package/bin name: `decision-timeline`
+- Infra entrypoint: `infra/cdk/bin/app.ts` (AWS CDK, OpenSearch Serverless vector stack)
 
 ## Setup
 1. Install dependencies: `bun install`
@@ -15,10 +16,14 @@ Guidance for coding agents working in this repository.
 ## Common Commands
 - Dev run: `bun run dev`
 - CLI run: `bun run decision-timeline`
+- Infra install: `bun run infra:install`
+- Infra synth: `bun run infra:synth`
+- Infra deploy: `bun run infra:deploy -- [cdk args]`
 
 ## Code Conventions
 - Keep TypeScript strict-friendly and avoid `any` unless justified.
 - Prefer small, focused modules under `src/`.
+- Keep infrastructure code focused under `infra/cdk/`.
 - Keep side effects in entrypoints; keep helpers pure where possible.
 - Use clear error messages for CLI and GitHub API failures.
 - Add and update JSDoc comments for functions, especially when behavior, inputs, outputs, or edge cases are non-obvious.
