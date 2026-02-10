@@ -25,6 +25,11 @@ Guidance for coding agents working in this repository.
 - Keep TypeScript strict-friendly and avoid `any` unless justified.
 - Prefer small, focused modules under `apps/cli/src/`.
 - Keep infrastructure code focused under `infra/cdk/`.
+- For CDK code, separate concerns by layer:
+  - `infra/cdk/bin/` for entrypoints/composition
+  - `infra/cdk/lib/config/` for context parsing/defaults
+  - `infra/cdk/lib/stacks/` for stack assembly
+  - `infra/cdk/lib/opensearch/` for OpenSearch policy/resource helpers
 - Keep side effects in entrypoints; keep helpers pure where possible.
 - Use clear error messages for CLI and GitHub API failures.
 - Add and update JSDoc comments for functions, especially when behavior, inputs, outputs, or edge cases are non-obvious.

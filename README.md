@@ -47,6 +47,7 @@ Deploy with optional context:
 
 ```bash
 bun run infra:deploy -- \
+  -c stackName=VectorStoreStack \
   -c collectionName=decision-timeline-vectors \
   -c allowPublicAccess=true \
   -c allowedPrincipalArns=arn:aws:iam::123456789012:role/my-app-role
@@ -55,5 +56,6 @@ bun run infra:deploy -- \
 Context flags:
 
 - `collectionName`: OpenSearch Serverless collection name
+- `stackName`: CDK stack name (default: `VectorStoreStack`)
 - `allowPublicAccess`: `true|false` network policy mode
 - `allowedPrincipalArns`: comma-separated IAM principals for data access
